@@ -48,6 +48,18 @@ Zoom to the change: `evidence_img.py zoom frame.png -o z.png --box X,Y,W,H --sca
 To zoom **and** mark in one step, give `mark` a cell crop; boxes stay in the
 frame's own cell coordinates:
 `evidence_img.py mark frame.png -o z.png --cell 9x19 --crop 0,10,90,6 --scale 2 --box …`.
+
+For pixels, use `mark --crop X,Y,W,H` without `--cell`. Pair cropped images if
+needed, then run `mark` on the final composition. Leave room inside the crop
+for the full outline. Use that exact output in the
+comment and keep its `<image>.marks.json` next to it locally. If you edit or
+re-encode the image, rerun `mark` to regenerate the final image and sidecar.
+
+`evidence_img.py check IMAGE` checks the saved image hash, annotation geometry,
+height (at most 1200 px), and the crop's content bounding box (at least 40% of
+the crop area). It estimates the background from the corners and measures the
+content before adding marks or the legend. Use the cold verifier to judge
+framing on busy backgrounds and readability at comment width.
 Nearest-neighbour only, so glyphs stay crisp. A partial screen is fine when
 it makes the point; keep enough context (the row's label, the panel's title)
 that the reader knows where they are.

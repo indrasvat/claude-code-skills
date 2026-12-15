@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Gate an evidence comment before it is posted: every artifact it references
-# exists, plays on a phone, is not committed, and nothing in the text leaks a
+# exists, stills are marked and framed, videos play on a phone, no artifact
+# is committed, and nothing in the text leaks a
 # local path, this machine's name or a token.
 #
 # Usage: check_evidence.sh COMMENT.md [TEXT ...]
 #
 #   COMMENT.md  the comment body. Local references are found in markdown links
-#               and images (inline and reference-style), and in HTML src=
+#               and images (inline and reference-style), and in HTML src/srcset
 #               attributes; code blocks are skipped, ?query/#fragment dropped,
 #               http(s) links ignored. Paths resolve against its directory.
 #   TEXT        extra text to scan for leaks, e.g. `shux pane capture` output
@@ -28,38 +29,21 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 dir=$(cd "$(dirname "$md")" && pwd)
 fail=0 n=0
 bad() { printf 'check_evidence: FAIL %s\n' "$*" >&2; fail=1; }
+check_still() {
+  local ref=$1 f=$2 reason
+  if git -C "$(dirname "$f")" ls-files --error-unmatch "$f.marks.json" >/dev/null 2>&1; then
+    bad "$ref.marks.json is tracked by git; keep composition sidecars local"
+  fi
+  if ! reason=$(uv run -q "$here/evidence_img.py" check "$f" 2>&1); then
+    bad "$ref: $reason"
+  fi
+}
 
-refs=$(python3 -I - "$md" <<'EOF'
-import re, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-# Fenced code (CommonMark): closed only by a bare run of the same character,
-# at least as long as the opener; an unclosed fence runs to the end.
-kept, fence = [], None
-for line in text.split("\n"):
-    m = re.match(r" {0,3}(`{3,}|~{3,})(.*)$", line)
-    if fence is None:
-        if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
-            fence = m.group(1)
-        else:
-            kept.append(line)
-    elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not m.group(2).strip():
-        fence = None
-text = "\n".join(kept)
-text = re.sub(r"(?m)^(?: {4}|\t).*$", "", text)                       # indented code
-text = re.sub(r"`[^`\n]*`", "", text)                                  # inline code
-dest = r"(<[^>\n]+>|[^\s)]+)"
-found = re.findall(r"\]\(\s*" + dest, text)                            # [x](d) and ![x](d)
-found += re.findall(r"(?m)^ {0,3}\[[^\]\n]+\]:\s*" + dest, text)       # [id]: d
-found += ["".join(m) for m in re.findall(                                # src="d" / 'd' / d
-    r"""(?i)(?<![\w-])src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))""", text)]
-for d in found:
-    d = d.strip("<>").split("#")[0].split("?")[0]
-    if d.lower().startswith("file:") or (d and not re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", d)):
-        print(d)
-EOF
-) || { echo "check_evidence: could not parse $md" >&2; exit 2; }
+refs=$(uv run -q "$here/evidence_refs.py" "$md") || { echo "check_evidence: could not parse $md" >&2; exit 2; }
 
-while IFS= read -r ref; do
+# Keep the artifact list off stdin. ffmpeg inside the video gate can otherwise
+# consume bytes belonging to the next reference.
+while IFS= read -r ref <&3; do
   [ -n "$ref" ] || continue
   n=$((n + 1))
   case $ref in /*|~*|[Ff][Ii][Ll][Ee]:*) bad "$ref is an absolute local path; reviewers cannot open it"; continue ;; esac
@@ -73,10 +57,16 @@ while IFS= read -r ref; do
   case $(printf '%s' "$ref" | tr '[:upper:]' '[:lower:]') in
     *.mp4|*.mov|*.m4v)
       bash "$here/check_video.sh" "$f" >/dev/null 2>&1 || bad "$ref fails the phone gate: run check_video.sh $ref" ;;
-    *.png|*.jpg|*.jpeg|*.gif|*.webp)
-      ffprobe -v error "$f" >/dev/null 2>&1 || bad "$ref is not a readable image" ;;
+    *.png|*.apng|*.jpg|*.jpeg|*.gif|*.webp|*.avif|*.bmp|*.tif|*.tiff|*.ico)
+      check_still "$ref" "$f" ;;
+    *)
+      if ! mime=$(file -bL --mime-type -- "$f"); then
+        bad "$ref: could not identify the artifact type with file"
+      elif [[ $mime == image/* && $mime != image/svg+xml ]]; then
+        check_still "$ref" "$f"
+      fi ;;
   esac
-done <<<"$refs"
+done 3<<<"$refs" </dev/null
 
 # Leaks, in the comment and any extra text. Fail closed: no HOME, no scan.
 home=${HOME:-}

@@ -34,9 +34,11 @@ committing the files.
 
 ## Before posting: the gate and the cold read
 
-1. `bash "$S/scripts/check_evidence.sh" evidence.md [frame texts …]` prints PASS:
-   every artifact exists, every video passes the phone gate, nothing is
-   tracked by git, and no home path or host name appears in the text.
+1. Finish every still with `evidence_img.py mark`. Keep each still and its
+   matching `.marks.json` together locally. Run
+   `bash "$S/scripts/check_evidence.sh" evidence.md [frame texts …]` and require
+   PASS, then get a cold verdict for each still using
+   [the verifier rubric](verifier-rubric.md). Upload the media files.
 2. After posting, open the comment as a reader would, in a signed-in browser
    (uploaded assets 404 to anonymous `curl`): every image loads at full size,
    every video plays. A desktop player proves nothing for phones; the gate on

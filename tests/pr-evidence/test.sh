@@ -106,9 +106,48 @@ w=$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of default=
 check "rotated stack is as wide as the upright frame ($w px)" test "${w:-0}" -eq 360
 
 section "check_evidence.sh: the gate before posting"
-cp good.mp4 demo.mp4 && cp marked.png still.png
+ffmpeg -v error -y -f lavfi -i testsrc2=s=560x100 \
+  -vf 'pad=720:1330:40:38:color=0x1e1e2e' -frames:v 1 pane.png
+printf '![full pane](./pane.png)\n' >raw.md
+expect "rejects an unmarked full pane" 1 'pane.png:.*unmarked' -- bash "$S/scripts/check_evidence.sh" raw.md
+cp pane.png pane
+printf '![same pane with no extension](./pane)\n' >extensionless.md
+expect "rejects an unmarked raster without an image extension" 1 'pane:.*unmarked' -- \
+  bash "$S/scripts/check_evidence.sh" extensionless.md
+expect "crops and marks the same source" 0 'wrote' -- uv run -q "$S/scripts/evidence_img.py" mark pane.png \
+  -o still.png --crop 26,28,590,120 --box 40,38,100,30,good,"fixed"
+cp good.mp4 demo.mp4
 printf '## Evidence\n\n![demo](./demo.mp4)\n\n![still](./still.png)\n' >ev.md
-expect "passes a clean comment" 0 '^check_evidence: PASS' -- bash "$S/scripts/check_evidence.sh" ev.md
+expect "passes the cropped, marked still and a phone-safe video" 0 '^check_evidence: PASS' -- bash "$S/scripts/check_evidence.sh" ev.md
+expect "writes provenance without embedding local paths" 0 '' -- python3 -I -c '
+import hashlib, json, pathlib
+r = json.loads(pathlib.Path("still.png.marks.json").read_text())
+assert r["source_sha256"] == hashlib.sha256(pathlib.Path("pane.png").read_bytes()).hexdigest()
+assert r["crop"] == [26, 28, 616, 148]
+assert r["marks"] == [{"box": [40, 38, 140, 68], "color": "good", "label": "fixed"}]
+'
+expect "writes a sidecar for a mark on a tall source" 0 'wrote' -- uv run -q "$S/scripts/evidence_img.py" mark pane.png \
+  -o tall.png --box 40,38,100,30,good,"fixed"
+printf '![tall](./tall.png)\n' >tall.md
+expect "rejects a tall still even with a matching sidecar" 1 'uncropped.*1200px' -- bash "$S/scripts/check_evidence.sh" tall.md
+expect "writes a sidecar for a mark on a sparse crop" 0 'wrote' -- uv run -q "$S/scripts/evidence_img.py" mark pane.png \
+  -o sparse.png --crop 0,0,720,456 --box 40,38,100,30,good,"fixed"
+printf '![sparse](./sparse.png)\n' >sparse.md
+expect "rejects a sparse still even with a mark and legend" 1 'uncropped.*minimum 40%' -- bash "$S/scripts/check_evidence.sh" sparse.md
+expect "rejects an out-of-crop mark" 1 'inside the crop' -- uv run -q "$S/scripts/evidence_img.py" mark pane.png \
+  -o invalid.png --crop 26,28,590,120 --box 40,200,100,30,good,"fixed"
+expect "rejects a mark whose outline would be clipped on all sides" 1 'room for its outline' -- \
+  uv run -q "$S/scripts/evidence_img.py" mark pane.png \
+  -o invalid.png --crop 40,38,560,100 --box 40,38,560,100,good,"fixed"
+expect "rejects a mark without a label" 1 'needs a label' -- uv run -q "$S/scripts/evidence_img.py" mark pane.png \
+  -o invalid.png --box 40,38,100,30,good," "
+printf '![changed](./changed.PNG)\n' >changed.md
+cp still.png.marks.json changed.PNG.marks.json
+cp frame.png changed.PNG
+expect "rejects an image paired with another image's sidecar" 1 'image hash does not match' -- bash "$S/scripts/check_evidence.sh" changed.md
+cp still.png changed.PNG
+printf '{"version":1}\n' >changed.PNG.marks.json
+expect "rejects an incomplete sidecar" 1 'marks.json' -- bash "$S/scripts/check_evidence.sh" changed.md
 printf '## Evidence\n\nRan from %s/src/app\n\n![demo](./demo.mp4)\n' "$HOME" >home.md
 expect "rejects a home path in the text" 1 'home' -- bash "$S/scripts/check_evidence.sh" home.md
 printf '![gone](./missing.png)\n' >missing.md
@@ -119,8 +158,16 @@ git init -q repo && cp still.png repo/ && printf '![s](./still.png)\n' >repo/ev.
 git -C repo add still.png
 in_repo() { (cd repo && bash "$S/scripts/check_evidence.sh" ev.md); }
 expect "rejects an artifact tracked by git" 1 'tracked' -- in_repo
-printf '<video src=\x27gone.mp4\x27></video>\n<source src = "gone2.MP4">\n![ref][r]\n\n[r]: ./gone3.png\n' >html.md
+printf '<video src=\x27gone.mp4\x27></video>\n<source src = "gone2.MP4">\n\n![ref][r]\n\n[r]: ./gone3.png\n' >html.md
 expect "finds HTML and reference-style artifacts" 1 'artifacts=3' -- bash "$S/scripts/check_evidence.sh" html.md
+printf -- '-   Evidence\n    ![raw][pane]\n\n    [pane]: ./pane.png\n' >nested.md
+expect "finds a reference-style image inside a list item" 1 'pane.png:.*unmarked' -- bash "$S/scripts/check_evidence.sh" nested.md
+cp pane.png 'full (pane).png'
+printf '![raw](./full%%20(pane).png)\n' >encoded.md
+expect "checks the actual destination with escaped spaces and balanced parens" 1 'full \(pane\).png:.*unmarked' -- \
+  bash "$S/scripts/check_evidence.sh" encoded.md
+printf '<picture><source srcset="./still.png 1x, ./pane.png 2x"><img src="./still.png"></picture>\n' >srcset.md
+expect "checks responsive image variants in HTML" 1 'pane.png:.*unmarked' -- bash "$S/scripts/check_evidence.sh" srcset.md
 # shellcheck disable=SC2016  # literal markdown, backticks included
 printf '![d](./demo.mp4?raw=1#t=2)\n![s](<./still.png> "a title")\n\n```\n![x](./not-real.png)\n```\n' >tricky.md
 expect "strips query/fragment and skips code blocks" 0 '^check_evidence: PASS' -- bash "$S/scripts/check_evidence.sh" tricky.md
@@ -145,7 +192,11 @@ expect "treats SHUX_BIN as a name, never as code" 0 'terminal=missing' -- env SH
 expect "outside a repo, cannot promise a comment will post" 0 'publish=manual' -- env -u GH_REPO bash "$S/scripts/doctor.sh"
 if gh auth status >/dev/null 2>&1; then
   in_checkout() { (cd "$here" && env -u GH_REPO bash "$S/scripts/doctor.sh"); }
-  expect "in a checkout gh can comment on, publishes with --attach" 0 'publish=attach' -- in_checkout
+  if gh pr comment --help | grep -q -- --attach; then
+    expect "in a checkout gh can comment on, publishes with --attach" 0 'publish=attach' -- in_checkout
+  else
+    expect "uses the manual publish route when gh lacks --attach" 0 'publish=manual' -- in_checkout
+  fi
 else
   sk "gh not logged in: the publish=attach case"
 fi

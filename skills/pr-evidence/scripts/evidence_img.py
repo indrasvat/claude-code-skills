@@ -8,29 +8,36 @@
   uv run evidence_img.py pair BEFORE.png AFTER.png -o OUT.png
         --labels "before · v1.2.0" "after · this PR" [--side-by-side]
   uv run evidence_img.py mark IN.png -o OUT.png [--scale 2] [--cell 9x19]
-        [--crop COL,ROW,NCOLS,NROWS] --box X,Y,W,H,COLOR,LABEL [--box ...]
+        [--crop X,Y,W,H] --box X,Y,W,H,COLOR,LABEL [--box ...]
         [--title "legend title"]
+  uv run evidence_img.py check OUT.png
 
 Boxes are pixels in the input image, or with --cell WxH terminal cells
 (COL,ROW,NCOLS,NROWS, 0-based, read off `shux pane capture`; shux's raster cell
 is 9x19). Prefer cells: a guessed pixel box lands on the wrong row.
---crop (cells, needs --cell) zooms to a region before marking; boxes keep the
-frame's own cell coordinates. COLOR is a name (bad, good, same) or
+--crop uses the same units as --box and boxes keep their source coordinates.
+mark writes OUT.png.marks.json for the comment gate. COLOR is a name (bad, good, same) or
 #RRGGBB; pick the colours the screen already uses. Badges go only on blank
 space; labels go in a legend bar above the image.
 """
 
 import argparse
+import hashlib
+import io
+import json
 import os
 import pathlib
 import shutil
 import subprocess
 import sys
+from collections import Counter
 
-from PIL import Image, ImageDraw, ImageFont, ImageStat
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageStat
 
 NAMED = {"bad": "#E2564B", "good": "#4FD37A", "same": "#E0A33E"}
 BAR_BG, BAR_FG = (24, 24, 30), (225, 225, 232)
+MAX_STILL_HEIGHT = 1200
+MIN_CONTENT_FRACTION = 0.4
 # Font files by name, best first. Found via $EVIDENCE_FONT, then the OS's own
 # font folders, then fontconfig; no path is assumed to exist.
 FONT_NAMES = [
@@ -174,7 +181,7 @@ def draw_marks(
     overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
     d = ImageDraw.Draw(overlay)
     # Marks scale with the text they sit on: the cell height, else the width.
-    size = cell[1] * scale if cell != (1, 1) else max(14, img.width // 60)
+    size = mark_size(img.width, cell, scale)
     f = font(int(size * 0.6))
     legend: list[tuple[str, tuple[int, int, int] | None]] = []
     if title:
@@ -188,7 +195,7 @@ def draw_marks(
         col, row = col - origin[0], row - origin[1]
         x, y, w, h = (v * k * scale for v, k in zip((col, row, ncols, nrows), (cw, ch, cw, ch)))
         c = colour(parts[4])
-        pad = max(3, size // 4)
+        pad = mark_padding(size)
         rect = (x - pad, y - pad, x + w + pad, y + h + pad)
         d.rounded_rectangle(
             rect, radius=size // 2, fill=(*c, 34), outline=(*c, 255), width=max(2, size // 8)
@@ -220,23 +227,172 @@ def draw_marks(
 
 
 def cmd_mark(a: argparse.Namespace) -> None:
-    img = Image.open(a.input).convert("RGB")
+    source_bytes = pathlib.Path(a.input).read_bytes()
+    img = open_still(source_bytes)
+    source_width, source_height = img.size
+    cw, ch = a.cell
+    if min(cw, ch, a.scale) < 1:
+        raise ValueError("--cell dimensions and --scale must be positive")
+    crop = (0, 0, img.width, img.height)
     origin = (0, 0)
     if a.crop:
-        if a.cell == (1, 1):
-            sys.exit("evidence_img: --crop is in cells; give --cell too")
-        cw, ch = a.cell
-        c0, r0, nc, nr = (int(v) for v in a.crop.split(","))
-        box = (c0 * cw, r0 * ch, (c0 + nc) * cw, (r0 + nr) * ch)
-        if box[2] > img.width or box[3] > img.height:
-            sys.exit(f"evidence_img: crop {a.crop} is outside the frame")
-        img = img.crop(box)
-        origin = (c0, r0)
+        x, y, w, h = pixel_rect(a.crop.split(","), a.cell)
+        crop = (x, y, x + w, y + h)
+        if not inside(crop, (0, 0, img.width, img.height)):
+            raise ValueError("crop must have positive area and fit inside the source")
+        origin = (x // cw, y // ch)
+    marks = []
+    for spec in a.box:
+        x, y, w, h, tone, label = spec.split(",", 5)
+        x, y, w, h = pixel_rect((x, y, w, h), a.cell)
+        rect = (x, y, x + w, y + h)
+        if not mark_fits(rect, crop, a.cell, a.scale) or not visible_label(label):
+            raise ValueError("each mark needs a label and room for its outline inside the crop")
+        marks.append({"box": rect, "color": tone, "label": label})
+    img = img.crop(crop)
+    bounds = content_bounds(img)
     if a.scale > 1:
         img = img.resize((img.width * a.scale, img.height * a.scale), Image.NEAREST)
     overlay, top = draw_marks(img, a.box, a.cell, a.scale, origin, a.title)
     marked = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
-    above(top, marked).save(a.output)
+    output = pathlib.Path(a.output)
+    format_name = Image.registered_extensions().get(output.suffix.lower())
+    if format_name is None:
+        raise ValueError("give the output a recognised image extension, such as .png")
+    encoded = io.BytesIO()
+    above(top, marked).save(encoded, format=format_name)
+    output_bytes = encoded.getvalue()
+    output.write_bytes(output_bytes)
+    marks_path(output).write_text(json.dumps({
+        "version": 1,
+        "image_sha256": digest(output_bytes),
+        "source_sha256": digest(source_bytes),
+        "source_size": [source_width, source_height],
+        "crop": crop,
+        "content_bounds": bounds,
+        "marks": marks,
+        "cell": a.cell,
+        "scale": a.scale,
+    }, indent=2) + "\n", encoding="utf-8")
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def marks_path(img: pathlib.Path) -> pathlib.Path:
+    return img.with_name(img.name + ".marks.json")
+
+
+def open_still(data: bytes) -> Image.Image:
+    with Image.open(io.BytesIO(data)) as img:
+        if getattr(img, "n_frames", 1) != 1:
+            raise ValueError("expected one still frame; use a phone-safe video for motion")
+        return img.convert("RGB")
+
+
+def pixel_rect(values, cell: tuple[int, int]) -> tuple[int, int, int, int]:
+    x, y, w, h = map(int, values)
+    cw, ch = cell
+    return x * cw, y * ch, w * cw, h * ch
+
+
+def inside(rect, outer) -> bool:
+    if not isinstance(rect, (tuple, list)) or len(rect) != 4 or any(type(v) is not int for v in rect):
+        return False
+    x, y, right, bottom = rect
+    left, top, limit_x, limit_y = outer
+    return left <= x < right <= limit_x and top <= y < bottom <= limit_y
+
+
+def mark_size(width: int, cell: tuple[int, int], scale: int) -> int:
+    return cell[1] * scale if cell != (1, 1) else max(14, width // 60)
+
+
+def mark_padding(size: int) -> int:
+    return max(3, size // 4)
+
+
+def mark_fits(box, crop, cell: tuple[int, int], scale: int) -> bool:
+    if not inside(box, crop):
+        return False
+    l, t, r, b = crop
+    x, y, right, bottom = box
+    pad = mark_padding(mark_size((r - l) * scale, cell, scale))
+    return min(x - l, y - t) * scale >= pad and min(r - right, b - bottom) * scale > pad
+
+
+def visible_label(label) -> bool:
+    return isinstance(label, str) and any(c.isprintable() and not c.isspace() for c in label)
+
+
+def content_bounds(img: Image.Image) -> tuple[int, int, int, int] | None:
+    """Bounding box of pixels differing from the dominant corner colour.
+
+    Measure the crop before drawing marks or adding the legend. The tolerance
+    discounts small differences from compression or antialiasing.
+    """
+    corners = [img.getpixel((x, y)) for x in (0, img.width - 1) for y in (0, img.height - 1)]
+    background = Counter(corners).most_common(1)[0][0]
+    r, g, b = ImageChops.difference(img, Image.new("RGB", img.size, background)).split()
+    return ImageChops.lighter(ImageChops.lighter(r, g), b).point(
+        [0] * 17 + [255] * 239
+    ).getbbox()
+
+
+def cmd_check(a: argparse.Namespace) -> None:
+    path = pathlib.Path(a.input)
+    sidecar = marks_path(path)
+    if not sidecar.is_file():
+        raise ValueError("unmarked: run evidence_img.py mark to create the still and its .marks.json")
+    data = path.read_bytes()
+    record = json.loads(sidecar.read_text(encoding="utf-8"))
+    if not isinstance(record, dict) or type(record.get("version")) is not int or record["version"] != 1:
+        raise ValueError("invalid .marks.json; rerun evidence_img.py mark")
+    if record.get("image_sha256") != digest(data):
+        raise ValueError("image hash does not match .marks.json; rerun evidence_img.py mark")
+    try:
+        source_hash = record["source_sha256"]
+        if not isinstance(source_hash, str) or len(source_hash) != 64 or any(
+            c not in "0123456789abcdef" for c in source_hash
+        ):
+            raise ValueError
+        width, height = record["source_size"]
+        crop = record["crop"]
+        if any(type(v) is not int for v in (width, height)) or not inside(crop, (0, 0, width, height)):
+            raise ValueError
+        x, y, right, bottom = crop
+        crop_width, crop_height = right - x, bottom - y
+        scale = record["scale"]
+        if type(scale) is not int or scale < 1:
+            raise ValueError
+        cell = tuple(record["cell"])
+        if len(cell) != 2 or any(type(v) is not int or v < 1 for v in cell):
+            raise ValueError
+        marks = record["marks"]
+        if not isinstance(marks, list) or not marks:
+            raise ValueError
+        for mark in marks:
+            if not mark_fits(mark["box"], crop, cell, scale) or not visible_label(mark["label"]):
+                raise ValueError
+            colour(mark["color"])
+        bounds = record["content_bounds"]
+        if bounds is not None and not inside(bounds, (0, 0, crop_width, crop_height)):
+            raise ValueError
+    except (AttributeError, KeyError, TypeError, ValueError):
+        raise ValueError("invalid composition in .marks.json; rerun evidence_img.py mark") from None
+    img = open_still(data)
+    if img.height > MAX_STILL_HEIGHT:
+        raise ValueError(f"uncropped or over-scaled: {img.height}px tall (maximum {MAX_STILL_HEIGHT}px)")
+    if img.width != crop_width * scale or img.height <= crop_height * scale:
+        raise ValueError("image dimensions do not match .marks.json; rerun evidence_img.py mark")
+    fraction = 0.0
+    if bounds is not None:
+        x, y, right, bottom = bounds
+        fraction = (right - x) * (bottom - y) / (crop_width * crop_height)
+    if fraction < MIN_CONTENT_FRACTION:
+        raise ValueError(f"uncropped: content bounds cover {fraction:.1%} of the crop (minimum 40%)")
+    print(f"evidence_img: PASS {path.name}")
 
 
 def main() -> None:
@@ -261,11 +417,17 @@ def main() -> None:
     m.add_argument("--box", action="append", required=True)
     m.add_argument("--title")
     m.add_argument("--scale", type=int, default=1)
-    m.add_argument("--crop", help="COL,ROW,NCOLS,NROWS in cells (needs --cell)")
+    m.add_argument("--crop", help="X,Y,W,H, in pixels or in cells with --cell")
     m.add_argument("--cell", default="1x1", type=cells)
+    c = sub.add_parser("check")
+    c.add_argument("input")
     a = p.parse_args()
-    {"zoom": cmd_zoom, "pair": cmd_pair, "mark": cmd_mark}[a.cmd](a)
-    print(f"evidence_img: wrote {a.output}")
+    try:
+        {"zoom": cmd_zoom, "pair": cmd_pair, "mark": cmd_mark, "check": cmd_check}[a.cmd](a)
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        sys.exit(f"evidence_img: {exc}")
+    if a.cmd != "check":
+        print(f"evidence_img: wrote {a.output}")
 
 
 if __name__ == "__main__":

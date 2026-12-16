@@ -42,6 +42,7 @@ echo "core: stills, video encoding, the phone-playback gate"
 check core "ffmpeg with libx264" "ffmpeg -hide_banner -encoders | grep libx264" "$(pkg ffmpeg ffmpeg)"
 check core "ffprobe" "command -v ffprobe" "$(pkg ffmpeg ffmpeg)"
 check core "uv (runs evidence_img.py)" "command -v uv" "curl -LsSf https://astral.sh/uv/install.sh | sh"
+check core "file (identifies extensionless stills)" "command -v file" "sudo apt-get install -y file"
 if [ "$os" != Darwin ]; then
   check core "a monospace font (fontconfig)" "fc-match -f '%{file}' monospace | grep ." "$(pkg fontconfig 'fontconfig fonts-dejavu-core')"
 fi

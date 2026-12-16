@@ -14,7 +14,7 @@ description: >
   independent observer (a clock, ps, the list), never a still of a script's own
   verdict.
 license: MIT
-compatibility: macOS or Linux, any agent. Needs bash, ffmpeg (libx264), perl, jq, uv; shux for terminals, agent-browser for web, gh for posting. Run scripts/doctor.sh.
+compatibility: macOS or Linux, any agent. Needs bash, ffmpeg (libx264), file, perl, jq, uv; shux for terminals, agent-browser for web, gh for posting. Run scripts/doctor.sh.
 allowed-tools: Bash, Read, Write, Grep, Glob
 argument-hint: "[pr-number]"
 ---
@@ -72,15 +72,22 @@ media. Worked examples and traps: `references/choosing-the-medium.md`.
    stills with `shux pane snapshot`, video with `scripts/record.sh` over a
    window holding the driver and, for time or lifecycle, `scripts/observe.sh`.
    Web: `agent-browser`. Native: the OS recorder. Recipes: `references/capture.md`.
-4. **Compose and mark** with `uv run "$S/scripts/evidence_img.py" zoom|pair|mark`
-   (stills) and `evidence_video.py stack|mark` (base over branch; marks over a
+4. **Compose and mark every still before running the comment gate.** Show one
+   point per image. Crop with `evidence_img.py zoom` or `mark --crop`, pair
+   crops where helpful, and run `evidence_img.py mark` on each final still to
+   write the image and its matching `.marks.json`. For video use
+   `evidence_video.py stack|mark` (base over branch; marks over a
    time range). Red = base wrong, green = branch fixed, amber = shared; thin
    rounded outlines, numbered badges, words in the legend, never over a glyph.
    Layouts and placement by terminal cell: `references/marking.md`.
 5. **Look before posting.** Open every PNG at full size; for each video read
    its poster and `evidence_video.py sheet` (agents cannot watch video). Fill
-   `assets/evidence-comment.md`, then `bash "$S/scripts/check_evidence.sh"
-   evidence.md [capture.txt …]` must print PASS. Show the user the key frame.
+   `assets/evidence-comment.md` after composing every artifact, then run
+   `bash "$S/scripts/check_evidence.sh" evidence.md [capture.txt …]`. Require
+   PASS and a cold proof-verifier verdict of **GLANCEABLE** for every still.
+   Give the verifier the final images, captions, and the prompt in
+   `references/verifier-rubric.md`. Rework and recheck any still the verifier
+   flags. Show the user the key frame.
 6. **Publish one comment** right after the PR opens (no draft PR just to
    hold evidence): `gh pr comment N --body-file evidence.md --attach a.png
    --attach demo.mp4` rewrites `![…](./a.png)` to the uploaded asset. No
@@ -93,7 +100,7 @@ media. Worked examples and traps: `references/choosing-the-medium.md`.
 | `doctor.sh` | Preflight: routes available, install commands, the skill dir |
 | `record.sh` | Records a shux window or pane to mp4 at a true speed; gates it |
 | `observe.sh` | Live clock plus read-only probes, the independent observer |
-| `evidence_img.py` | `zoom`, `pair`, `mark` (by pixel or terminal cell) on stills |
+| `evidence_img.py` | `zoom`, `pair`, `mark`, and `check` stills |
 | `evidence_video.py` | `stack`, `mark`, `sheet` for videos; gates what it writes |
 | `check_video.sh` | Phone-playback gate plus the poster frame |
-| `check_evidence.sh` | Comment gate: artifacts exist, play, are untracked, leak nothing |
+| `check_evidence.sh` | Comment gate: still composition, phone playback, untracked artifacts, leak scan |

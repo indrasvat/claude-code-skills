@@ -11,7 +11,7 @@ ARG SHUX_VERSION=v0.57.2
 ARG CODEX_VERSION=0.170.0
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      bash ca-certificates curl git jq ffmpeg perl python3 procps \
+      bash ca-certificates curl git jq ffmpeg file perl python3 procps \
       fonts-dejavu-core fonts-jetbrains-mono fontconfig shellcheck \
       sudo less \
     && rm -rf /var/lib/apt/lists/*

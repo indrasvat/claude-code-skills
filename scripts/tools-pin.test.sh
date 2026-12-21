@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd -P "$(dirname "$0")/.."
+cd "$(dirname "$0")/.."
+root=$(pwd -P)
 
 environment=$1
 shift
@@ -11,7 +12,7 @@ for tool; do
   fi
   tool_path=$(command -v "$tool")
   case "$tool_path" in
-    "$PWD/.pixi/envs/$environment/bin/"*) ;;
+    "$root/.pixi/envs/$environment/bin/"*) ;;
     *) printf '%s resolved outside the pinned environment: %s\n' "$tool" "$tool_path" >&2; exit 1 ;;
   esac
 done

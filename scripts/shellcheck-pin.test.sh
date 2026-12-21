@@ -4,9 +4,10 @@ cd "$(dirname "$0")/.."
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-version=$(awk '$1 == "SHELLCHECK_VERSION" && $2 == ":=" {print $3}' Makefile)
-mkdir -p "$tmp/path" "$tmp/project/.local/bin/$version"
+mkdir -p "$tmp/path" "$tmp/project"
 cp "${1:-.}/Makefile" "$tmp/project/"
+version=$(awk '$1 == "SHELLCHECK_VERSION" && $2 == ":=" {print $3}' "$tmp/project/Makefile")
+mkdir -p "$tmp/project/.local/bin/$version"
 printf '#!/bin/sh\nexit 0\n' >"$tmp/project/probe.sh"
 printf '#!/bin/sh\nprintf "PATH ShellCheck ran\\n" >&2\nexit 97\n' >"$tmp/path/shellcheck"
 printf '#!/bin/sh\nprintf "Pinned ShellCheck ran\\n"\n' >"$tmp/project/.local/bin/$version/shellcheck"

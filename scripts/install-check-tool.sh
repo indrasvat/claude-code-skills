@@ -33,7 +33,11 @@ mkdir -p "$(dirname "$destination")"
 tmp=$(mktemp -d "$destination.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 curl --fail --silent --show-error --location --retry 3 "https://github.com/$repo/releases/download/$key" -o "$tmp/archive"
-printf '%s  %s\n' "$sha" "$tmp/archive" | shasum -a 256 -c
+if command -v sha256sum >/dev/null 2>&1; then
+  printf '%s  %s\n' "$sha" "$tmp/archive" | sha256sum -c
+else
+  printf '%s  %s\n' "$sha" "$tmp/archive" | shasum -a 256 -c
+fi
 tar -xz -f "$tmp/archive" -C "$tmp"
 binary=$(find "$tmp" -type f -name "$tool" -print -quit)
 test -n "$binary"

@@ -27,9 +27,9 @@ ENV/
 env/
 *.egg-info/
 
-# Node (transient — `make validate-skills` installs js-yaml here)
+# Local tool environments
 node_modules/
-package-lock.json
+.pixi/
 
 # Local development
 .env

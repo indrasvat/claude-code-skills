@@ -1,0 +1,12 @@
+7883851c1e442d13745b3a1c83c18a760869e55519e6e85177c359faf48d29f1  v0.87.0/pixi-aarch64-apple-darwin.tar.gz
+e1c337222f6f89d53a49ac68c06588c399e83480369689393cf5209f857b1672  v0.87.0/pixi-x86_64-apple-darwin.tar.gz
+d30d089b12d00802d01cb5c87a5a74b2259feee045b4fef75956249910c08f34  v0.87.0/pixi-aarch64-unknown-linux-musl.tar.gz
+8b101f60fcd7a3792e5788f92477f9e5d77ab7aa57f30ab25e244fbf7bac6aa7  v0.87.0/pixi-x86_64-unknown-linux-musl.tar.gz
+1dcb7628cf316266d75e42c7d373e662ec8717774e45d4608b884a8116b64360  v0.57.2/shux-v0.57.2-aarch64-darwin.tar.gz
+aa3c68eb50d1314c34d7b1232bf6b04eace6ee00facde9dd44fa606e0af42cad  v0.57.2/shux-v0.57.2-x86_64-darwin.tar.gz
+791a17ddbf19d355cfa7fa80c4f6ada3a6c4e4a91fd5711a93bd49d4cd27a53c  v0.57.2/shux-v0.57.2-aarch64-linux.tar.gz
+93bdbef92076efa7aa9ad609c83ffc7da764a886d89126cb9dbf58dc26d1db84  v0.57.2/shux-v0.57.2-x86_64-linux.tar.gz
+339b930feb1ea764467013cc1f72d09cd6b869ebf1013296ba9055ab2ffbd26f  v0.11.0/shellcheck-v0.11.0.darwin.aarch64.tar.gz
+c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51  v0.11.0/shellcheck-v0.11.0.darwin.x86_64.tar.gz
+68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc  v0.11.0/shellcheck-v0.11.0.linux.aarch64.tar.gz
+b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6  v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.gz

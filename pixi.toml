@@ -1,0 +1,20 @@
+[workspace]
+name = "claude-code-skills-checks"
+channels = ["conda-forge"]
+platforms = ["linux-64", "linux-aarch64", "osx-arm64", "osx-64"]
+
+[feature.validation.dependencies]
+nodejs = "==24.13.0"
+
+[feature.python.dependencies]
+python = "==3.14.3"
+
+[feature.evidence.dependencies]
+ffmpeg = { version = "==8.0.1", build = "gpl_*" }
+font-ttf-dejavu-sans-mono = "==2.37"
+uv = "==0.13.9"
+
+[environments]
+validation = ["validation"]
+browsing = ["python"]
+evidence = ["python", "evidence"]

@@ -16,7 +16,7 @@ printf '#!/bin/sh\nprintf "PATH ShellCheck ran\\n" >&2\nexit 97\n' >"$tmp/path/s
 printf '#!/bin/sh\nprintf "Pinned ShellCheck ran\\n"\n' >"$bin/$version/shellcheck"
 printf '#!/bin/sh\nexit 0\n' >"$bin/$shux_version/shux"
 # shellcheck disable=SC2016 # variables expand when the stub runs
-printf '#!/bin/sh\nprintf "Pinned Pixi: %%s\\n" "$*"\nif [ "$4" = evidence ]; then command -v shux; fi\n' >"$bin/$pixi_version/pixi"
+printf '#!/bin/sh\nprintf "Pinned Pixi: %%s\\n" "$*"\nif [ "$4" = evidence ]; then command -v shux && printf "Evidence Python: %%s\\n" "$UV_PYTHON"; fi\n' >"$bin/$pixi_version/pixi"
 for tool in node npm python3 uv ffmpeg; do
   # shellcheck disable=SC2016 # variables expand when the stub runs
   printf '#!/bin/sh\nprintf "PATH: %%s\\n" "${0##*/}"\nexit 97\n' >"$tmp/path/$tool"
@@ -36,3 +36,4 @@ for call in 'validation npm ci' 'validation bash scripts/validate-skills.sh' 'br
   grep -Fq "Pinned Pixi: run --locked -e $call" <<<"$out" || { printf 'Missing pinned invocation: %s\n' "$call" >&2; exit 1; }
 done
 grep -Fq "/.local/bin/$shux_version/shux" <<<"$out"
+grep -Fq '/project/.pixi/envs/evidence/bin/python3' <<<"$out"

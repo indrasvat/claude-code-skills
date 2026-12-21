@@ -25,6 +25,7 @@ PIXI := .local/bin/$(PIXI_VERSION)/pixi
 SHUX := .local/bin/$(SHUX_VERSION)/shux
 SHELLCHECK := .local/bin/$(SHELLCHECK_VERSION)/shellcheck
 RUN := "$(PIXI)" run --locked
+EVIDENCE_PYTHON := $(abspath .pixi/envs/evidence/bin/python3)
 # Match the CI shellcheck job (ludeeus/action-shellcheck severity: warning).
 SHELLCHECK_SEVERITY ?= warning
 
@@ -45,7 +46,8 @@ test-browsing: $(PIXI) ## Run offline tests for the browsing-as-you gh-attach he
 
 test-pr-evidence: $(PIXI) $(SHUX) ## Run the pr-evidence script tests
 	@PATH="$(abspath $(dir $(SHUX))):$$PATH" SHUX_BIN="$(abspath $(SHUX))" REQUIRE_SHUX=1 \
-		UV_CONSTRAINT="$(abspath tests/pr-evidence/constraints.txt)" UV_PYTHON_DOWNLOADS=never $(RUN) -e evidence bash tests/pr-evidence/test.sh
+		UV_CONSTRAINT="$(abspath tests/pr-evidence/constraints.txt)" UV_PYTHON="$(EVIDENCE_PYTHON)" \
+		UV_PYTHON_DOWNLOADS=never $(RUN) -e evidence bash tests/pr-evidence/test.sh
 
 validate-skills: $(PIXI) ## Validate every SKILL.md frontmatter (YAML parse + skills CLI cross-check)
 	@$(RUN) -e validation npm ci

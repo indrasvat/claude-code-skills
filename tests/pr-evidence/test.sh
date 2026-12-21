@@ -189,17 +189,27 @@ expect "prints the contract line and the skill dir" 0 "^doctor: core=ok .* skill
 expect "checks the shux binary SHUX_BIN names" 0 'terminal=missing' -- env SHUX_BIN=/no/such/shux bash "$S/scripts/doctor.sh"
 # shellcheck disable=SC2016  # the literal string is the point: it must not run
 expect "treats SHUX_BIN as a name, never as code" 0 'terminal=missing' -- env SHUX_BIN='$(printf shux)' bash "$S/scripts/doctor.sh"
-expect "outside a repo, cannot promise a comment will post" 0 'publish=manual' -- env -u GH_REPO bash "$S/scripts/doctor.sh"
-if gh auth status >/dev/null 2>&1; then
-  in_checkout() { (cd "$here" && env -u GH_REPO bash "$S/scripts/doctor.sh"); }
-  if gh pr comment --help | grep -q -- --attach; then
-    expect "in a checkout gh can comment on, publishes with --attach" 0 'publish=attach' -- in_checkout
-  else
-    expect "uses the manual publish route when gh lacks --attach" 0 'publish=manual' -- in_checkout
-  fi
-else
-  sk "gh not logged in: the publish=attach case"
-fi
+mkdir doctor-bin
+cat >doctor-bin/gh <<'SH'
+#!/bin/sh
+case "$1 $2" in
+  'auth status') exit 0 ;;
+  'pr comment')
+    if [ "${GH_STUB_ATTACH:-0}" = 1 ]; then printf '%s\n' '--attach file'; fi
+    ;;
+  'repo view')
+    git rev-parse --is-inside-work-tree >/dev/null 2>&1 && printf 'false\n'
+    ;;
+  *) exit 1 ;;
+esac
+SH
+chmod +x doctor-bin/gh
+doctor_publish() {
+  (cd "$1" && env -u GH_REPO PATH="$W/doctor-bin:$PATH" GH_STUB_ATTACH="$2" bash "$S/scripts/doctor.sh")
+}
+expect "outside a repo, cannot promise a comment will post" 0 'publish=manual' -- doctor_publish "$W" 1
+expect "in a checkout gh can comment on, publishes with --attach" 0 'publish=attach' -- doctor_publish "$here" 1
+expect "uses the manual publish route when gh lacks --attach" 0 'publish=manual' -- doctor_publish "$here" 0
 
 section "record.sh + observe.sh: timing"
 # A stand-in shux: frame 1 is red and its snapshot stalls 2 s, the rest are black.

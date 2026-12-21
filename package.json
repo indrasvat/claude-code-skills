@@ -1,0 +1,8 @@
+{
+  "name": "claude-code-skills-checks",
+  "private": true,
+  "devDependencies": {
+    "js-yaml": "4.3.3",
+    "skills": "1.12.1"
+  }
+}
